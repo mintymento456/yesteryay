@@ -27,7 +27,8 @@
     <p class="hint">Brain dump it: type, talk or paste. YesterYAY pulls out the moments and looks for a photo of each one.</p>
     <button type="button" id="choose" class="main">Choose photos</button>
     <input id="files" type="file" accept="image/*" multiple hidden>
-    <p class="hint" id="tip"></p>
+    <p class="hint" id="tip" role="status"></p>
+    <button type="button" id="allow" class="quiet" hidden>Open Settings</button>
     <p class="hint">Your photos never leave this device.</p>
   </form>
 </main>
@@ -50,6 +51,7 @@
     <div id="shape" role="group" aria-label="Photo shape"><button type="button" data-shape="post" aria-pressed="true">Post</button><button type="button" data-shape="story" aria-pressed="false">Story</button></div>
     <button type="button" id="save" class="main">Save photos</button>
     <p id="note" role="status"></p>
+    <button type="button" id="insta" class="quiet" hidden>Open Instagram</button>
   </div>
 </main>
 <dialog id="view" aria-label="Photo">
@@ -64,6 +66,6 @@
   <button type="button" id="closefind" class="main">None of these</button>
 </dialog>
 <noscript>YesterYAY needs JavaScript turned on.</noscript>
-<script type="module" src="app.js?v=2"></script>
+<script type="module" src="app.js?v=3"></script>
 </body>
 </html>
