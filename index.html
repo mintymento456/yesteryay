@@ -9,7 +9,7 @@
 <meta name="robots" content="noindex">
 <link rel="icon" href="icon.svg">
 <link rel="preload" href="vendor/gabarito.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body data-screen="setup">
 <main id="setup">
@@ -40,8 +40,11 @@
 </main>
 <main id="result" hidden>
   <header><h2 id="title"></h2><p id="sub"></p></header>
+  <section id="missing" hidden><h3>Not sure about these</h3><p>Tap one to choose from the closest photos.</p><div id="chips"></div></section>
   <div id="picks" class="grid"></div>
-  <section id="moresec"><h3>More from the trip</h3><p>Tap a photo to add it.</p><div id="more" class="grid small"></div></section>
+  <section id="moresec"><h3>More from the trip</h3><p>Tap a photo to add it, or look for something.</p>
+    <form id="search"><input id="query" type="search" enterkeyhint="search" autocomplete="off" maxlength="80" placeholder="Sunset, dog, birthday cake" aria-label="Look for a photo"><button class="quiet">Find</button></form>
+    <div id="more" class="grid small"></div></section>
   <div class="after"><button type="button" id="edit" class="quiet">Change what happened</button><button type="button" id="again" class="quiet">Start another trip</button></div>
   <div id="dock">
     <div id="shape" role="group" aria-label="Photo shape"><button type="button" data-shape="post" aria-pressed="true">Post</button><button type="button" data-shape="story" aria-pressed="false">Story</button></div>
@@ -49,7 +52,18 @@
     <p id="note" role="status"></p>
   </div>
 </main>
+<dialog id="view" aria-label="Photo">
+  <div class="stage"><img id="big" alt=""></div>
+  <div id="strip" role="group" aria-label="Other shots of this moment"></div>
+  <div class="acts"><button type="button" id="earlier">Earlier</button><button type="button" id="first">Make first</button><button type="button" id="later">Later</button></div>
+  <div class="acts"><button type="button" id="drop">Leave out</button><button type="button" id="closeview" class="go">Done</button></div>
+</dialog>
+<dialog id="find" aria-labelledby="findtitle">
+  <h3 id="findtitle"></h3><p id="findhint" role="status"></p>
+  <div id="found" class="grid small"></div>
+  <button type="button" id="closefind" class="main">None of these</button>
+</dialog>
 <noscript>YesterYAY needs JavaScript turned on.</noscript>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=2"></script>
 </body>
 </html>

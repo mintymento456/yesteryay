@@ -1,8 +1,8 @@
-import { pick, splitNotes, ALL_PROMPTS } from './picker.js';
-import { takenAt, study, finish } from './photos.js';
-const $ = id => document.getElementById(id); const COUNT = 13;
+import { pick, splitNotes, asPrompt, countFor, closest, ALL_PROMPTS } from './picker.js?v=2';
+import { takenAt, study, finish } from './photos.js?v=2';
+const $ = id => document.getElementById(id); 
 const show = s => { document.body.dataset.screen = s; for (const id of ['setup', 'work', 'result']) $(id).hidden = id !== s; document.querySelector('meta[name=theme-color]').content = s === 'result' ? '#ffffff' : '#FFC83D'; scrollTo(0, 0); };
-let phrases = []; let all = [], byId = new Map(), prompts = null, res = null, tiles = [], shape = 'post', degraded = false, skipped = 0, run = 0;
+let phrases = [], stories = [], passed = new Set(); let all = [], byId = new Map(), prompts = null, res = null, tiles = [], shape = 'post', degraded = false, skipped = 0, run = 0;
 const made = new Map();
 
 // The model runs in a worker. Every call gets an answer, an error, or a timeout, so the page never hangs.
@@ -30,7 +30,7 @@ async function develop(files) {
   let lock; try { lock = await navigator.wakeLock?.request('screen'); } catch {}
   const list = []; for (let i = 0; i < files.length; i += 16) list.push(...await Promise.all(files.slice(i, i + 16).map(async file => ({ file, ...await takenAt(file) }))));
   const use = inDates(list).sort((a, b) => a.t - b.t); let modelOk = true; try { $('count').textContent = 'Getting ready'; await warmUp(); } catch { warm = null; modelOk = false; }
-  let last = null, shown = 0, pending = null; const saving = new Set();
+  const began = performance.now(); let last = null, shown = 0, pending = null; const saving = new Set();
   const print = (it, i) => { if (me !== run || performance.now() - shown < 900) return; shown = performance.now(); const im = new Image(); im.src = it.thumb; im.alt = ''; im.style.setProperty('--r', (i * 37 % 13 - 6) + 'deg'); $('prints').append(im); while ($('prints').children.length > 4) $('prints').firstChild.remove(); };
   for (let i = 0; i < use.length; i++) { if (me !== run) return; const p = use[i]; let s; try { s = await study(p.file); } catch { skipped++; continue; }
     const it = { id: 'p' + i, file: p.file, t: p.t, thumb: '', sharp: s.sharp, bright: s.bright, wide: s.wide, rough: rough(s.rgba) };
@@ -38,21 +38,22 @@ async function develop(files) {
     if (pending) await pending;                      // one photo in the model while the next is being read
     if (last && it.t - last.t < 15000 && diff(it.rough, last.rough) < 0.02) { const src = last; pending = Promise.resolve().then(() => { it.emb = src.emb; }); }
     else if (modelOk) pending = ask('see', s.rgba, 30000).then(v => { it.emb = v; }, () => { modelOk = false; });
-    all.push(it); last = it; $('count').textContent = `${i + 1} of ${use.length}`; $('fill').style.width = (i + 1) / use.length * 100 + '%'; }
+    all.push(it); last = it; $('count').textContent = `${i + 1} of ${use.length}` + left(performance.now() - began, i + 1, use.length); $('fill').style.width = (i + 1) / use.length * 100 + '%'; }
   if (pending) await pending; while (saving.size) await Promise.allSettled([...saving]).then(() => new Promise(r => setTimeout(r)));
   skipped += all.filter(p => p.broken).length; all = all.filter(p => !p.broken); lock?.release?.().catch(() => {}); if (me !== run) return;
   if (!all.length) { show('setup'); $('tip').textContent = 'None of those photos could be opened. Choose JPEG or PNG photos, or open this page on your iPhone.'; return; }
   degraded = !modelOk || all.some(p => !p.emb); byId = new Map(all.map(p => [p.id, p])); await choose();
 }
+const left = (ms, n, of) => { const s = ms / n * (of - n) / 1000; return n < 15 || s < 15 ? '' : s < 50 ? ', less than a minute left' : `, about ${Math.ceil(s / 60)} minute${s > 60 ? 's' : ''} left`; };
 function rough(rgba) { const v = new Float32Array(192); for (let y = 0; y < 224; y++) for (let x = 0; x < 224; x++) { const c = ((y / 28 | 0) * 8 + (x / 28 | 0)) * 3, i = (y * 224 + x) * 4; v[c] += rgba[i]; v[c + 1] += rgba[i + 1]; v[c + 2] += rgba[i + 2]; } for (let i = 0; i < 192; i++) v[i] /= 784 * 255; return v; }
 const diff = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; };
 const unit = v => { const n = Math.hypot(...v) || 1; return v.map(x => x / n); };
 
 async function choose() {
-  let stories = []; phrases = splitNotes($('notes').value);
-  if (!degraded && phrases.length) { $('count').textContent = 'Matching what happened'; try { stories = await ask('read', phrases, 60000); } catch {} }
+  stories = []; passed = new Set(); phrases = splitNotes($('notes').value);
+  if (!degraded && phrases.length) { $('count').textContent = 'Matching what happened'; try { stories = await ask('read', phrases.map(asPrompt), 60000); } catch {} }
   let ph = all, pr = prompts; if (degraded) { ph = all.map(p => ({ ...p, emb: unit(p.rough) })); pr = Object.fromEntries(ALL_PROMPTS.map(k => [k, new Float32Array(192)])); }
-  res = pick(ph, pr, stories, { count: Math.min(COUNT, Math.max(5, Math.ceil(ph.length / 2))) }); tiles = res.picks.map(p => ({ id: p.id, scene: p.scene, on: true, story: p.why.sure ? phrases[p.why.note] : undefined })); render(); show('result');
+  res = pick(ph, pr, stories, { count: countFor(ph.length, stories.length) }); tiles = res.picks.map(p => ({ id: p.id, scene: p.scene, on: true, says: Object.keys(res.covered).filter(k => res.covered[k] === p.id).map(Number) })); render(); show('result');
 }
 async function redo() { delete $('choose').dataset.redo; $('choose').textContent = 'Choose photos'; show('work'); $('prints').textContent = ''; $('fill').style.width = '100%'; await choose(); }
 
@@ -60,13 +61,43 @@ async function redo() { delete $('choose').dataset.redo; $('choose').textContent
 const on = () => tiles.filter(t => t.on);
 function render() {
   $('title').textContent = $('name').value.trim() || 'Your trip';
-  $('sub').textContent = `${tiles.length} picks from ${all.length} photos. Tap one to leave it out.` + (skipped ? ` ${skipped} could not be opened.` : '') + (degraded ? ' The photo matcher did not load, so these are based on sharpness and time only.' : '');
-  let n = 0; $('picks').replaceChildren(...tiles.map((t, i) => { const el = tile(t.id, t.on, () => { t.on = !t.on; render(); }, t.on ? `Photo ${n + 1}, included. Leave it out` : 'Left out. Put it back'); if (t.on) { const b = document.createElement('b'); b.className = 'num'; b.textContent = ++n; el.append(b); if (t.story) { const w = document.createElement('span'); w.className = 'story'; w.textContent = t.story; el.append(w); } }
-    const others = (res.scenes[t.scene] || []); if (t.on && others.length > 1) { const s = document.createElement('button'); s.type = 'button'; s.className = 'swap'; s.setAttribute('aria-label', 'Swap for another photo of this moment'); const sp = document.createElement('span'); sp.textContent = 'Swap'; s.append(sp); s.onclick = () => { t.id = others[(others.indexOf(t.id) + 1) % others.length]; render(); }; el.append(s); } return el; }));
-  const have = new Set(tiles.map(t => t.id)); const more = res.more.filter(id => !have.has(id)); $('moresec').hidden = !more.length;
-  $('more').replaceChildren(...more.map(id => tile(id, true, () => { const scene = Object.keys(res.scenes).find(k => res.scenes[k].includes(id)); const at = tiles.findIndex((x, i) => i > 0 && byId.get(x.id).t > byId.get(id).t); tiles.splice(at < 0 ? tiles.length : at, 0, { id, scene, on: true }); render(); }, 'Add this photo')));
+  $('sub').textContent = `${tiles.length} pick${tiles.length > 1 ? 's' : ''} from ${all.length} photo${all.length > 1 ? 's' : ''}. Tap one to see it bigger, swap it or move it.` + (skipped ? ` ${skipped} could not be opened.` : '') + (degraded ? ' The photo matcher did not load, so these are based on sharpness and time only.' : '');
+  const missing = stories.map((_, k) => k).filter(k => !passed.has(k) && !on().some(t => t.says.includes(k))); $('missing').hidden = !missing.length;
+  $('chips').replaceChildren(...missing.map(k => { const b = document.createElement('button'); b.type = 'button'; b.textContent = phrases[k]; b.onclick = () => openFind(phrases[k], stories[k], k); return b; }));
+  let n = 0; $('picks').replaceChildren(...tiles.map(t => { const el = tile(t.id, t.on, () => openView(t), t.on ? `Photo ${n + 1}. Open it` : 'Left out. Open it'); if (t.on) { const b = document.createElement('b'); b.className = 'num'; b.textContent = ++n; el.append(b); if (t.says.length) { const w = document.createElement('span'); w.className = 'story'; w.textContent = phrases[t.says[0]]; el.append(w); } }
+    const x = document.createElement('button'); x.type = 'button'; x.className = 'x' + (t.on ? '' : ' back'); x.setAttribute('aria-label', t.on ? `Leave out photo ${n}` : 'Put this photo back'); x.append(document.createElement('span')); x.onclick = () => { t.on = !t.on; render(); }; el.append(x);
+    if (t.on && shots(t).length > 1) { const s = document.createElement('button'); s.type = 'button'; s.className = 'swap'; s.setAttribute('aria-label', 'Swap for another shot of this moment'); const sp = document.createElement('span'); sp.textContent = 'Swap'; s.append(sp); s.onclick = () => openView(t); el.append(s); } return el; }));
+  const have = new Set(tiles.map(t => t.id)); const more = res.more.filter(id => !have.has(id)); $('moresec').hidden = all.length <= tiles.length; $('search').hidden = degraded;
+  $('more').replaceChildren(...more.map(id => tile(id, true, () => { add(id); render(); }, 'Add this photo')));
   prepare(); }
 function tile(id, lit, tap, label) { const d = document.createElement('div'); d.className = 'tile' + (lit ? '' : ' off'); const b = document.createElement('button'); b.type = 'button'; b.className = 'face'; b.setAttribute('aria-label', label); b.onclick = tap; const im = new Image(); im.src = byId.get(id).thumb; im.alt = ''; im.loading = 'lazy'; b.append(im); d.append(b); return d; }
+
+// Other shots of the same moment, without ones already used in another spot
+const shots = t => (res.scenes[t.scene] || []).filter(id => id === t.id || !tiles.some(x => x.id === id));
+function add(id, k) { let t = tiles.find(x => x.id === id);
+  if (t) t.on = true; else { t = { id, scene: Object.keys(res.scenes).find(s => res.scenes[s].includes(id)), on: true, says: [] }; const at = tiles.findIndex((x, i) => i > 0 && byId.get(x.id).t > byId.get(id).t); tiles.splice(at < 0 ? tiles.length : at, 0, t); }
+  if (k !== undefined && !t.says.includes(k)) t.says.unshift(k); }
+
+// One photo, large
+let viewing = null, bigUrl = '';
+function openView(t) { viewing = t; drawView(); if (!$('view').open) $('view').showModal(); }
+function drawView() { const t = viewing, id = t.id, big = $('big'); if (big.dataset.id !== id) { big.dataset.id = id; big.src = byId.get(id).thumb; URL.revokeObjectURL(bigUrl); const url = bigUrl = URL.createObjectURL(byId.get(id).file); const im = new Image(); im.src = url; im.decode().then(() => { if (big.dataset.id === id && bigUrl === url) big.src = url; }, () => {}); }
+  const s = shots(t); $('strip').hidden = s.length < 2; $('strip').replaceChildren(...(s.length < 2 ? [] : s.map((x, i) => { const el = tile(x, true, () => { t.id = x; drawView(); render(); }, `Use shot ${i + 1}`); if (x === id) { el.classList.add('chosen'); el.firstChild.setAttribute('aria-pressed', 'true'); } return el; })));
+  const w = on(), i = w.indexOf(t); $('earlier').disabled = $('first').disabled = i <= 0; $('later').disabled = i < 0 || i === w.length - 1; $('drop').textContent = t.on ? 'Leave out' : 'Put back'; }
+function move(to) { const t = viewing, w = on(), other = w[to]; if (!other || other === t) return; const later = w.indexOf(t) < to; tiles.splice(tiles.indexOf(t), 1); tiles.splice(tiles.indexOf(other) + (later ? 1 : 0), 0, t); render(); drawView(); }
+$('earlier').onclick = () => move(on().indexOf(viewing) - 1); $('later').onclick = () => move(on().indexOf(viewing) + 1); $('first').onclick = () => move(0);
+$('drop').onclick = () => { viewing.on = !viewing.on; render(); if (viewing.on) drawView(); else $('view').close(); };
+$('closeview').onclick = () => $('view').close(); $('view').addEventListener('close', () => { URL.revokeObjectURL(bigUrl); bigUrl = ''; delete $('big').dataset.id; $('big').removeAttribute('src'); });
+for (const id of ['view', 'find']) $(id).addEventListener('click', e => { if (e.target === $(id)) $(id).close(); });
+
+// The closest photos to something typed
+let finding;
+function openFind(words, v, k) { finding = k; const soft = new Set(res.soft); $('findtitle').textContent = `Closest to “${words}”`; $('findhint').textContent = 'Tap the right one to add it.'; $('closefind').textContent = k === undefined ? 'Close' : 'None of these';
+  $('found').replaceChildren(...closest(all.filter(p => !soft.has(p.id)), v).map(id => { const used = on().findIndex(t => t.id === id); const el = tile(id, true, () => { add(id, k); $('find').close(); render(); }, used < 0 ? 'Add this photo' : `Already photo ${used + 1}`); if (used >= 0) { const b = document.createElement('b'); b.className = 'num'; b.textContent = used + 1; el.append(b); } return el; }));
+  if (!$('find').open) $('find').showModal(); $('find').scrollTop = 0; }
+$('closefind').onclick = () => { if (finding !== undefined) { passed.add(finding); render(); } $('find').close(); };
+$('search').onsubmit = async e => { e.preventDefault(); const q = $('query').value.trim(); if (!q) return; const b = $('search').querySelector('button'); b.disabled = true; b.textContent = 'Looking'; $('query').blur();
+  try { const [v] = await ask('read', [asPrompt(q)], 60000); openFind(q, v); } catch { $('note').textContent = 'Search did not load. Check your connection and try again.'; } finally { b.disabled = false; b.textContent = 'Find'; } };
 
 // Finished photos are drawn ahead of time: iOS only opens the save sheet if it happens right after the tap.
 let turn = 0; const key = t => shape + t.id;
@@ -74,7 +105,7 @@ async function prepare() { const me = ++turn; const want = on(); label();
   for (const t of want) { if (me !== turn) return; if (!made.has(key(t))) { const k = key(t); try { made.set(k, await finish(byId.get(t.id).file, shape)); } catch { t.on = false; if (me === turn) { render(); $('note').textContent = 'One photo could not be saved, so it was left out.'; } return; } if (me === turn) label(); } } }
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 function label() { const w = on(), r = w.filter(t => made.has(key(t))).length, s = $('save'); s.disabled = !w.length || r < w.length; s.textContent = !w.length ? 'No photos chosen' : r < w.length ? `Preparing ${r}/${w.length}` : `Save ${w.length} photo${w.length > 1 ? 's' : ''}`;
-  $('note').textContent = !w.length ? 'Tap a photo above to include it.' : isIOS ? `Then tap “Save ${w.length} Image${w.length > 1 ? 's' : ''}”. They become the newest photos in your camera roll.` : 'They download in order, ready to post.'; }
+  $('note').textContent = !w.length ? 'Tap a photo above to include it.' : shape === 'post' && w.length > 20 ? `Instagram takes 20 photos in one post. You have ${w.length}.` : isIOS ? `Then tap “Save ${w.length} Image${w.length > 1 ? 's' : ''}”. They become the newest photos in your camera roll.` : 'They download in order, ready to post.'; }
 $('save').onclick = async () => { const files = on().map((t, i) => new File([made.get(key(t))], `yesteryay-${String(i + 1).padStart(2, '0')}.jpg`, { type: 'image/jpeg', lastModified: Date.now() + i }));
   if (isIOS && navigator.canShare?.({ files })) { try { await navigator.share({ files }); done(); } catch (e) { if (e.name !== 'AbortError') $('note').textContent = 'The save sheet did not open. Tap Save again.'; } return; }
   for (const f of files) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); await new Promise(r => setTimeout(r, 250)); } done(); };
