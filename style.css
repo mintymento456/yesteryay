@@ -75,3 +75,4 @@ dialog::backdrop{background:rgba(7,48,60,.7)}
 .acts button:disabled{opacity:.35;cursor:default}.acts .go{background:var(--sea);border-color:var(--sea);color:#fff}
 #find p{margin:2px 0 0}#find .grid{margin:12px 0 16px;grid-template-columns:repeat(3,1fr)}
 #insta{grid-column:1/-1;justify-self:start}
+.stage:focus{outline:none}
