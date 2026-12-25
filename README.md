@@ -1,4 +1,4 @@
-# Yesteryay
+# YesterYAY!
 
 Drop in a trip's photos, type what happened, and get the ones worth posting. Leave out the ones you don't like, swap or add others, and save the rest to your camera roll as a post or a story.
 

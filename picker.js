@@ -1,4 +1,4 @@
-// Yesteryay picker. Pure functions, no network and no DOM, so the same code runs in the page and in tests.
+// YesterYAY picker. Pure functions, no network and no DOM, so the same code runs in the page and in tests.
 // photo: {id, t (ms), emb (unit vector), sharp, bright}   prompts: {name: unit vector}
 export const dot = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
 
@@ -18,9 +18,28 @@ export const ALL_PROMPTS = [...Object.values(KINDS).flat(), ...JUNK, 'a photo'];
 const stats = a => { const m = a.reduce((x, y) => x + y, 0) / a.length; const s = Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / a.length) || 1; return [m, s]; };
 const zs = a => { const [m, s] = stats(a); return a.map(x => (x - m) / s); };
 
-// Split what the person typed into separate stories.
+// People ramble, dictate and paste. Break it into pieces, drop the filler, and keep the words you could see in a photo.
+const FILLER = new Set(`a an the this that these those there here it its i im ive we our us you your he she they them his her their my me mine who which what when where why how
+is are was were be been being am do does did done have has had having get gets got getting go goes going gone went come came coming take took see saw seen look looked want wanted would could should can will just like really very so such too also then than
+and but or if because as at by for from in into of off on onto out over to up down with without about after before during again back around all some any many much few lot lots bunch couple every each both one two three time times
+great good amazing awesome beautiful fun nice best iconic crazy insane insanely lit cool perfect incredible breathtaking gorgeous favorite favourite lol lmao haha literally basically actually maybe probably definitely think thought know guess kind sort thing things stuff part parts way
+yes yeah no not dont didnt wasnt okay ok please context trip vacation holiday weekend week day days year years last next first ended end start started made make making gave give giving let lets put picking hanging hung hang chilling chill chilled vibes vibe energy having include included photo photos picture pictures pic pics highlight highlights friends' ahead result whatever even still ever never always super pretty totally spent stayed stay lost barely dumb theyre youre were weve whos thats theres id ill hes shes got`.split(/\s+/));
+// On their own these say too little to find a photo.
+const VAGUE = new Set('friend friends boy boys girl girls guy guys people person team everyone event events night morning afternoon evening city town place places work home family'.split(' '));
+// A capital letter alone is usually a name, which a photo can't be matched to, unless it is one of these.
+const SEEABLE = new Set(`beach pizza pasta food dinner lunch breakfast brunch dessert gelato coffee wine beer beers drinks cocktails cocktail spritz boat boats yacht ferry sailing swimming pool ocean sea lake river waterfall mountain mountains hike hiking skiing snow sunset sunrise wedding ceremony reception bride groom dancing dance party club bar bars pub concert festival museum art castle church ruins temple market shopping hotel villa airport lounge plane flight train car bus bikes biking scooter vespa football soccer basketball golf tennis stadium game match karaoke fireworks campfire camping safari desert jungle garden flowers dog dogs cat cats horses fishing surfing snorkeling diving kayak kayaking casino cigar cigars cigarettes smoking birthday cake graduation christmas halloween view views skyline street architecture sushi tacos ramen burgers barbecue bbq seafood oysters selfie selfies speech dress tuxedo suits`.split(/\s+/));
+const clean = w => w.toLowerCase().replace(/[’']/g, '').replace(/[^\p{L}\p{N}-]/gu, '');
 export function splitNotes(text) {
-  return (text || '').split(/[.\n;,!?]+|\band then\b|\bthen\b/i).map(s => s.trim()).filter(s => s.split(/\s+/).length >= 2 || s.length > 4).slice(0, 14);
+  const out = [], seen = new Set(); const t = (text || '').replace(/https?:\/\/\S+/g, ' ').replace(/<[^>]*>/g, ' ').replace(/lm+f*a+o+/gi, ' ');
+  for (const part of t.split(/[.\n;:,!?()•*]+|\s[-–—]\s|\b(?:and|but|then|also|so|which|where|because|before|after|while|plus)\b/i)) {
+    let words = part.trim().split(/\s+/).filter(Boolean); if (!words.length) continue;
+    const cap = w => /^\p{Lu}/u.test(w || '') && !SEEABLE.has(clean(w)) && !FILLER.has(clean(w));
+    words = words.filter((w, i) => !(cap(w) && /['’]s$/.test(w)) && !(i === 0 && cap(w) && words.length > 1 && !/^\p{Lu}/u.test(words[1]) && !/(an|ish|ese|ench|eek|utch|ai)$/i.test(w)));
+    const keep = words.filter(w => { const c = clean(w); return c.length > 1 && !FILLER.has(c); });
+    if (keep.length === 1 && (cap(keep[0]) || VAGUE.has(clean(keep[0])))) continue;
+    if (!keep.length || keep.length > 9) { if (keep.length > 9) for (let i = 0; i < keep.length; i += 5) add(keep.slice(i, i + 5)); continue; } add(keep); }
+  function add(k) { const v = k.join(' ').replace(/[^\p{L}\p{N}' -]/gu, ''); const key = v.toLowerCase(); if (v.length > 2 && !seen.has(key)) { seen.add(key); out.push(v); } }
+  return out.slice(0, 60);
 }
 
 export function pick(photos, prompts, notes = [], opt = {}) {
@@ -49,7 +68,7 @@ export function pick(photos, prompts, notes = [], opt = {}) {
   const take = (f, reason) => { let b = -1, bs = -Infinity; for (let i = 0; i < n; i++) { if (chosen.includes(i)) continue; const pen = penalty(i); if (pen >= 99) continue; const v = f(i) - pen; if (v > bs) { bs = v; b = i; } } if (b >= 0) { chosen.push(b); why[P[b].id] = reason; } };
   // stories first, but only when a photo stands out for that story
   const order = noteZ.map((z, k) => [Math.max(...z), k]).sort((a, b) => b[0] - a[0]);
-  for (const [m, k] of order) { if (chosen.length >= Math.ceil(o.count * 0.7) || m < 2) break; take(i => o.wNote * noteZ[k][i] + 0.5 * base[i], { note: k }); }
+  for (const [m, k] of order) { if (chosen.length >= Math.ceil(o.count * 0.75) || m < 2) break; if (chosen.some(j => noteZ[k][j] > 0.7 * m)) continue; take(i => o.wNote * noteZ[k][i] + 0.5 * base[i], { note: k }); { const j = chosen[chosen.length - 1]; if (why[P[j].id]?.note === k) why[P[j].id].sure = noteZ[k][j] >= 3; } }
   while (chosen.length < Math.min(o.count, n)) { const before = chosen.length; take(i => base[i], { kind: true }); if (chosen.length === before) break; }
   const picks = chosen.map(i => ({ id: P[i].id, t: P[i].t, kind: kind[i], scene: scene[i], score: base[i], why: why[P[i].id] }));
   const alts = {}; P.forEach((p, i) => { (alts[scene[i]] ||= []).push([base[i], p.id]); }); for (const k in alts) alts[k] = alts[k].sort((a, b) => b[0] - a[0]).map(x => x[1]);

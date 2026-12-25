@@ -1,4 +1,4 @@
-Yesteryay includes these files from other projects:
+YesterYAY includes these files from other projects:
 
 model/vision.onnx, model/text.onnx, model/words.json: TinyCLIP-ViT-8M-16-Text-3M-YFCC15M (wkcn, onnx-community). MIT license.
 vendor/ort*: ONNX Runtime Web 1.31.1, Microsoft. MIT license.

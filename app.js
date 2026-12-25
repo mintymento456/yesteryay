@@ -2,7 +2,7 @@ import { pick, splitNotes, ALL_PROMPTS } from './picker.js';
 import { takenAt, study, finish } from './photos.js';
 const $ = id => document.getElementById(id); const COUNT = 13;
 const show = s => { document.body.dataset.screen = s; for (const id of ['setup', 'work', 'result']) $(id).hidden = id !== s; document.querySelector('meta[name=theme-color]').content = s === 'result' ? '#ffffff' : '#FFC83D'; scrollTo(0, 0); };
-let all = [], byId = new Map(), prompts = null, res = null, tiles = [], shape = 'post', degraded = false, skipped = 0, run = 0;
+let phrases = []; let all = [], byId = new Map(), prompts = null, res = null, tiles = [], shape = 'post', degraded = false, skipped = 0, run = 0;
 const made = new Map();
 
 // The model runs in a worker. Every call gets an answer, an error, or a timeout, so the page never hangs.
@@ -49,10 +49,10 @@ const diff = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math
 const unit = v => { const n = Math.hypot(...v) || 1; return v.map(x => x / n); };
 
 async function choose() {
-  let stories = []; const phrases = splitNotes($('notes').value);
+  let stories = []; phrases = splitNotes($('notes').value);
   if (!degraded && phrases.length) { $('count').textContent = 'Matching what happened'; try { stories = await ask('read', phrases, 60000); } catch {} }
   let ph = all, pr = prompts; if (degraded) { ph = all.map(p => ({ ...p, emb: unit(p.rough) })); pr = Object.fromEntries(ALL_PROMPTS.map(k => [k, new Float32Array(192)])); }
-  res = pick(ph, pr, stories, { count: Math.min(COUNT, Math.max(5, Math.ceil(ph.length / 2))) }); tiles = res.picks.map(p => ({ id: p.id, scene: p.scene, on: true })); render(); show('result');
+  res = pick(ph, pr, stories, { count: Math.min(COUNT, Math.max(5, Math.ceil(ph.length / 2))) }); tiles = res.picks.map(p => ({ id: p.id, scene: p.scene, on: true, story: p.why.sure ? phrases[p.why.note] : undefined })); render(); show('result');
 }
 async function redo() { delete $('choose').dataset.redo; $('choose').textContent = 'Choose photos'; show('work'); $('prints').textContent = ''; $('fill').style.width = '100%'; await choose(); }
 
@@ -61,7 +61,7 @@ const on = () => tiles.filter(t => t.on);
 function render() {
   $('title').textContent = $('name').value.trim() || 'Your trip';
   $('sub').textContent = `${tiles.length} picks from ${all.length} photos. Tap one to leave it out.` + (skipped ? ` ${skipped} could not be opened.` : '') + (degraded ? ' The photo matcher did not load, so these are based on sharpness and time only.' : '');
-  let n = 0; $('picks').replaceChildren(...tiles.map((t, i) => { const el = tile(t.id, t.on, () => { t.on = !t.on; render(); }, t.on ? `Photo ${n + 1}, included. Leave it out` : 'Left out. Put it back'); if (t.on) { const b = document.createElement('b'); b.className = 'num'; b.textContent = ++n; el.append(b); }
+  let n = 0; $('picks').replaceChildren(...tiles.map((t, i) => { const el = tile(t.id, t.on, () => { t.on = !t.on; render(); }, t.on ? `Photo ${n + 1}, included. Leave it out` : 'Left out. Put it back'); if (t.on) { const b = document.createElement('b'); b.className = 'num'; b.textContent = ++n; el.append(b); if (t.story) { const w = document.createElement('span'); w.className = 'story'; w.textContent = t.story; el.append(w); } }
     const others = (res.scenes[t.scene] || []); if (t.on && others.length > 1) { const s = document.createElement('button'); s.type = 'button'; s.className = 'swap'; s.setAttribute('aria-label', 'Swap for another photo of this moment'); const sp = document.createElement('span'); sp.textContent = 'Swap'; s.append(sp); s.onclick = () => { t.id = others[(others.indexOf(t.id) + 1) % others.length]; render(); }; el.append(s); } return el; }));
   const have = new Set(tiles.map(t => t.id)); const more = res.more.filter(id => !have.has(id)); $('moresec').hidden = !more.length;
   $('more').replaceChildren(...more.map(id => tile(id, true, () => { const scene = Object.keys(res.scenes).find(k => res.scenes[k].includes(id)); const at = tiles.findIndex((x, i) => i > 0 && byId.get(x.id).t > byId.get(id).t); tiles.splice(at < 0 ? tiles.length : at, 0, { id, scene, on: true }); render(); }, 'Add this photo')));
